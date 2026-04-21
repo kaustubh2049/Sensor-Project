@@ -1,0 +1,45 @@
+name: sl_project
+description: "Smart Helmet Guardian App - Accident Detection System"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+
+  # Supabase backend + realtime
+  supabase_flutter: ^2.9.0
+
+  # Map support using OpenStreetMap
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+
+  # Audio playback for alert sounds
+  audioplayers: ^6.1.0
+
+  # Local storage for emergency contacts
+  shared_preferences: ^2.3.4
+
+  # Launch phone calls and SMS
+  url_launcher: ^6.3.1
+
+  # Date formatting
+  intl: ^0.20.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/sounds/

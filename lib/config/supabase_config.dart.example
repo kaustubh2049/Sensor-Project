@@ -1,0 +1,17 @@
+// ──────────────────────────────────────────────────────────
+//  SUPABASE CONFIGURATION TEMPLATE
+// ──────────────────────────────────────────────────────────
+//  Copy this file to: lib/config/supabase_config.dart
+//  Then fill in YOUR Supabase project URL and anon key.
+//
+//  You can find these in:
+//    Supabase Dashboard → Settings → API
+// ──────────────────────────────────────────────────────────
+
+class SupabaseConfig {
+  /// Your Supabase project URL
+  static const String supabaseUrl = 'YOUR_SUPABASE_URL';
+
+  /// Your Supabase anon (public) key
+  static const String supabaseAnonKey = 'YOUR_SUPABASE_ANON_KEY';
+}
