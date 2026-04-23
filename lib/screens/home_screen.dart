@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/accident_data.dart';
 import '../services/supabase_service.dart';
 import '../services/alert_service.dart';
@@ -30,11 +31,14 @@ class _HomeScreenState extends State<HomeScreen>
   // ── State ──
   AccidentData? _currentData;
   bool _isConnected = false;
+  bool _hasActiveAlert = false; // only true when a NEW accident triggers
   String _lastUpdate = '--:--:-- --';
   int? _lastAlertedId; // prevents duplicate alerts for the same row
 
-  // ── Timestamp filtering ──
-  // Only accidents created AFTER this time will trigger alerts.
+  // ── Fresh-data filtering ──
+  // Flag 1: Skip the very first emission (always contains old data)
+  bool _isInitialLoad = true;
+  // Flag 2: Only accidents created AFTER this time trigger alerts
   late final DateTime _appStartTime;
 
   // ── Animation ──
@@ -58,6 +62,23 @@ class _HomeScreenState extends State<HomeScreen>
 
     // Start listening to Supabase realtime
     _startListening();
+
+    // ── DEBUG: Test if Supabase connection works ──
+    _testConnection();
+  }
+
+  /// Debug helper — tests if we can read from Supabase at all.
+  Future<void> _testConnection() async {
+    try {
+      debugPrint('🔍 Testing Supabase connection...');
+      final data = await Supabase.instance.client
+          .from('accidents')
+          .select()
+          .limit(1);
+      debugPrint('✅ Supabase connection OK! Data: $data');
+    } catch (e) {
+      debugPrint('❌ Supabase connection FAILED: $e');
+    }
   }
 
   @override
@@ -72,15 +93,37 @@ class _HomeScreenState extends State<HomeScreen>
   //  SUPABASE REALTIME LISTENER
   // ──────────────────────────────────────────────────────────
   void _startListening() {
+    debugPrint('📡 Starting Supabase listener...');
     _streamSub = _supabaseService.getAccidentStream().listen(
       (List<Map<String, dynamic>> data) {
         if (!mounted) return;
+        debugPrint('📥 Stream data received: ${data.length} rows');
+
+        // Handle empty table gracefully
         if (data.isEmpty) {
           setState(() => _isConnected = true);
           return;
         }
 
-        // Always process the LATEST record (last in the list)
+        // ─── STEP 1: Skip the initial data load ───
+        // Supabase .stream() ALWAYS sends all existing rows on
+        // first connect. This is OLD data — we must ignore it.
+        if (_isInitialLoad) {
+          _isInitialLoad = false;
+          debugPrint('⏭️ Skipped initial load (${data.length} old rows)');
+
+          // Still update the UI with latest status (no alert)
+          final latest = data.last;
+          final accidentData = AccidentData.fromJson(latest);
+          setState(() {
+            _currentData = accidentData;
+            _isConnected = true;
+            _lastUpdate = DateFormat('hh:mm:ss a').format(DateTime.now());
+          });
+          return; // ← Do NOT check for accidents on initial load
+        }
+
+        // ─── STEP 2: Process new data ───
         final latest = data.last;
         final accidentData = AccidentData.fromJson(latest);
 
@@ -90,7 +133,7 @@ class _HomeScreenState extends State<HomeScreen>
           _lastUpdate = DateFormat('hh:mm:ss a').format(DateTime.now());
         });
 
-        // ── CRITICAL: Only trigger alert for NEW data ──
+        // ─── STEP 3: Check if this is a NEW accident ───
         _checkForNewAccident(accidentData);
       },
       onError: (error) {
@@ -103,21 +146,34 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   /// Check if this accident is NEW and should trigger an alert.
+  ///
+  /// Three layers of protection:
+  ///   1. isInitialLoad flag (handled above — skips first emission)
+  ///   2. Timestamp check: createdAt must be AFTER appStartTime
+  ///   3. Duplicate ID check: same row won't trigger twice
   void _checkForNewAccident(AccidentData data) {
-    // 1. Must be an actual accident
+    // Must be an actual accident
     if (!data.accident) return;
 
-    // 2. Must have a valid created_at timestamp
+    // Must have a valid created_at timestamp
     if (data.createdAt == null) return;
 
-    // 3. Must be created AFTER the app started
-    if (!data.createdAt!.isAfter(_appStartTime)) return;
+    // Must be created AFTER the app started (timestamp filter)
+    if (!data.createdAt!.isAfter(_appStartTime)) {
+      debugPrint('⏭️ Ignored old accident (created before app start)');
+      return;
+    }
 
-    // 4. Must not be the same row we already alerted on
-    if (data.id != null && data.id == _lastAlertedId) return;
+    // Must not be the same row we already alerted on (duplicate filter)
+    if (data.id != null && data.id == _lastAlertedId) {
+      debugPrint('⏭️ Ignored duplicate alert for id: ${data.id}');
+      return;
+    }
 
-    // All checks passed → trigger alert!
+    // ✅ All checks passed → NEW accident → trigger alert!
+    debugPrint('🚨 NEW accident detected! id: ${data.id}');
     _lastAlertedId = data.id;
+    setState(() => _hasActiveAlert = true);
     _triggerAlert(data);
   }
 
@@ -261,7 +317,8 @@ class _HomeScreenState extends State<HomeScreen>
   // ──────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final bool isAccident = _currentData?.accident ?? false;
+    // Use _hasActiveAlert (not raw data) so old data doesn't show as active
+    final bool isAccident = _hasActiveAlert;
     final String helmetStatus = _currentData?.helmetStatus ?? 'Waiting...';
 
     return Scaffold(
